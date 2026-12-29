@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-22.04-arm, macos-15, ubuntu-22.04 ]
+        os: [ ubuntu-22.04-arm ]
         java: [ 11, 25 ]
     defaults:
       run:
@@ -34,20 +34,21 @@ jobs:
     - name: Run race
       run: |
         n=$(getconf _NPROCESSORS_ONLN); echo "cpus=$n"
-        lscpu 2>/dev/null | grep -i 'model name' || sysctl -n machdep.cpu.brand_string
+        lscpu | grep -iE 'model name|vendor|part' || true
         for i in 1 2 3; do
           for v in release.jar dev final volatile; do
             echo -n "RESULT $v: "
             perl -e 'alarm 60; exec @ARGV' java -cp w/$v:w/main NextTokensRace $((n-1)) 1000000 2>&1 | tail -1 || true
           done
         done
-  junit-unfixed:
+  junit:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-22.04-arm, macos-15, ubuntu-22.04 ]
+        os: [ ubuntu-22.04-arm ]
+        variant: [ dev, final-field, volatile-variant ]
     defaults:
       run:
         shell: bash
@@ -58,10 +59,13 @@ jobs:
         distribution: zulu
         java-version: 11
         cache: maven
-    - name: Add only the test from the PR
-      run: git apply --include='tool-testsuite/*' race/final-field.patch && git status --short
+    - name: Add the test, and the fix unless variant is dev
+      run: |
+        if [ "${{ matrix.variant }}" = dev ]; then git apply --include='tool-testsuite/*' race/final-field.patch
+        else git apply race/${{ matrix.variant }}.patch; fi
+        git status --short
     - run: mvn -q install -DskipTests=true -Darguments="-Dmaven.javadoc.skip=true" -B
-    - name: Run the PR's test against unfixed dev, 5 JVMs
+    - name: Run the PR's test, 5 JVMs
       run: |
         cd tool-testsuite
         for i in 1 2 3 4 5; do
